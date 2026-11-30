@@ -1,11 +1,11 @@
-import React, { useDebugValue, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { SliderI, ElementI } from "../../types/sliderTypes";
 
 import slider_styles from "./Slider.module.scss";
 
 export const Slider: React.FC<SliderI<number>> = ({
-  arr,
+  arr, //Зроби, щоб працював для строк
   visibleSlidesAmount,
   width = 100,
   direction,
@@ -14,9 +14,7 @@ export const Slider: React.FC<SliderI<number>> = ({
 }) => {
   // const vicinityWidth = 9; //НЕПАРНЕ ЗНАЧЕННЯ
 
-  const [vicinityArr, setVicinityArr] = useState<ElementI<number>[]>(
-    arr.map((el, index) => ({ id: index, value: el })),
-  );
+  const [vicinityArr, setVicinityArr] = useState<ElementI<number>[]>([]);
 
   const [sliderViewportWidth, setSliderViewportWidth] = useState<number>(0);
   const [sliderViewportGap, setSliderViewportGap] = useState<number>(0);
@@ -24,7 +22,8 @@ export const Slider: React.FC<SliderI<number>> = ({
   const [sliderBlockSize, setSliderBlockSize] = useState<number>(0);
   const [sliderElementSize, setSliderElementSize] = useState<number>(0);
 
-  const [isActive, setIsActive] = useState<boolean>(false); //Може переробити це на useRef?
+  const [isActive, setIsActive] = useState<boolean>(false);
+  const [isTranslateSmooth, setIsTranslateSmooth] = useState<boolean>(true);
 
   const cursorStartPosition = useRef<number>(0);
   const [cursorShift, setCursorShift] = useState<number>(0);
@@ -55,6 +54,43 @@ export const Slider: React.FC<SliderI<number>> = ({
   };
 
   useEffect(() => {
+    setTotalShift(
+      isCircular
+        ? visibleSlidesAmount * (sliderBlockSize + sliderViewportGap)
+        : 0,
+    );
+    setTrackTranslate(
+      isCircular
+        ? visibleSlidesAmount * (sliderBlockSize + sliderViewportGap)
+        : 0,
+    );
+  }, [sliderViewportGap]);
+
+  useEffect(() => {
+    let newArr: ElementI<number>[] = [];
+
+    if (isCircular) {
+      newArr = arr.map((el, index) => ({ id: index, value: el }));
+
+      newArr = [
+        ...newArr.slice(newArr.length - visibleSlidesAmount, newArr.length),
+        ...newArr,
+        ...newArr.slice(0, visibleSlidesAmount),
+      ];
+
+      newArr = newArr.map((el, index) => ({ ...el, id: index }));
+
+      setCurrentIndex(visibleSlidesAmount);
+    } else {
+      newArr = arr.map((el, index) => ({ id: index, value: el }));
+
+      setCurrentIndex(0);
+    }
+
+    setVicinityArr(newArr);
+  }, []);
+
+  useEffect(() => {
     const resize = () => {
       const viewportWidth = document.getElementsByClassName(
         `${slider_styles.sliderViewport}`,
@@ -80,21 +116,18 @@ export const Slider: React.FC<SliderI<number>> = ({
   }, [sliderViewportWidth]);
 
   useEffect(() => {
+    const slideWidth = sliderBlockSize + sliderViewportGap;
+
     if (totalShift < 0) {
       setTotalShift(0);
-    } else if (
-      totalShift >
-      (sliderBlockSize + sliderViewportGap) * (vicinityArr.length - 1)
-    ) {
-      setTotalShift(
-        (sliderBlockSize + sliderViewportGap) * (vicinityArr.length - 1),
-      );
+    } else if (totalShift > slideWidth * (vicinityArr.length - 1)) {
+      setTotalShift(slideWidth * (vicinityArr.length - 1));
     } else {
       setTotalShift((prev) => prev + cursorShift);
     }
   }, [cursorShift]);
 
-  useEffect(() => {
+  const regularShift = () => {
     const centralIndex = (visibleSlidesAmount - 1) / 2;
     const slideWidth = sliderBlockSize + sliderViewportGap;
 
@@ -104,7 +137,57 @@ export const Slider: React.FC<SliderI<number>> = ({
     ) {
       setTrackTranslate(totalShift - centralIndex * slideWidth);
     }
-  }, [cursorShift]);
+
+    setCurrentIndex(straighten(totalShift, 0));
+  };
+
+  const circularShift = () => {
+    const centralIndex = (visibleSlidesAmount - 1) / 2;
+    const slideWidth = sliderBlockSize + sliderViewportGap;
+    const index = straighten(totalShift, 0);
+    let basicIndex;
+
+    if (!isActive) {
+      if (totalShift < visibleSlidesAmount * slideWidth) {
+        basicIndex = arr.length + index;
+        setTotalShift(basicIndex * slideWidth);
+      } else if (
+        totalShift >
+        (visibleSlidesAmount + arr.length - 1) * slideWidth
+      ) {
+        basicIndex = index - arr.length;
+        setTotalShift(basicIndex * slideWidth);
+      } else {
+        basicIndex = index - centralIndex;
+      }
+
+      setTrackTranslate(basicIndex * slideWidth);
+    }
+
+    setCurrentIndex(straighten(totalShift, 0));
+    setTrackTranslate(totalShift - centralIndex * slideWidth);
+  };
+
+  useEffect(() => {
+    isCircular ? circularShift() : regularShift();
+  }, [totalShift, isActive]);
+
+  useEffect(() => {
+    const slideWidth = sliderBlockSize + sliderViewportGap;
+
+    if (isCircular) {
+      if (
+        totalShift < visibleSlidesAmount * slideWidth ||
+        totalShift > (visibleSlidesAmount + arr.length - 1) * slideWidth
+      ) {
+        setIsTranslateSmooth(false);
+      } else {
+        setIsTranslateSmooth(true);
+      }
+    } else {
+      setIsTranslateSmooth(true);
+    }
+  }, [isActive]);
 
   useEffect(() => {
     if (!isActive) {
@@ -126,135 +209,6 @@ export const Slider: React.FC<SliderI<number>> = ({
       }
     }
   }, [isActive]);
-
-  useEffect(() => {
-    const index = straighten(totalShift, 0);
-
-    setCurrentIndex(index);
-  }, [cursorShift]);
-
-  // useEffect(() => {
-  //   const centralIndex = (visibleSlidesAmount - 1) / 2;
-
-  //   if (totalShift < onePartSize * centralIndex) {
-  //     return;
-  //   } else if (
-  //     totalShift >
-  //     onePartSize * (vicinityArr.length - 1 - centralIndex)
-  //   ) {
-  //     return;
-  //   } else {
-  //     setTrackTranslate((prev) => prev + cursorShift);
-  //   }
-  // }, [totalShift]);
-
-  // const [deltaMove, setDeltaMove] = useState<number>(0);
-
-  // useEffect(() => {
-  //   if (isCircular) {
-  //     setCurrentVicinityIndex((vicinityArr.length - 1) / 2);
-  //     setCurrentIndex((vicinityArr.length - 1) / 2);
-  //   } else {
-  //     setCurrentVicinityIndex(0);
-  //     setCurrentIndex(0);
-  //   }
-  // }, []);
-
-  // const moveIndexBackwardRegular = () => {
-  //   if (currentIndex == (vicinityArr.length - 1) / 2) {
-  //     if (vicinityArr[globalFirstIndex - 1] !== undefined) {
-  //       const newArr = vicinityArr.map((el, index) => {
-  //         let globalEquivalent = globalFirstIndex + index;
-
-  //         return fullArr[globalEquivalent - 1];
-  //       });
-
-  //       setVicinityArr(newArr);
-  //     }
-  //   }
-
-  //   if (currentIndex > 0) {
-  //     setCurrentIndex((prev) => prev - 1);
-  //   }
-  // };
-
-  // const moveForwardRegular = () => {
-  //   const globalFirstIndex = currentIndex - currentVicinityIndex;
-
-  //   if (currentVicinityIndex == (vicinityArr.length - 1) / 2) {
-  //     if (fullArr[globalFirstIndex + vicinityArr.length] !== undefined) {
-  //       const newArr = vicinityArr.map((el, index) => {
-  //         let globalEquivalent = globalFirstIndex + index;
-
-  //         return fullArr[globalEquivalent + 1];
-  //       });
-
-  //       setVicinityArr(newArr);
-  //     }
-  //   }
-
-  //   if (currentIndex < fullArr.length - 1) {
-  //     setCurrentIndex((prev) => prev + 1);
-  //   }
-  // };
-
-  // const moveBackwardCircular = () => {
-  //   const lastElement = fullArr[fullArr.length - 1];
-
-  //   const newArr = fullArr.map((el, index) => {
-  //     if (index == 0) {
-  //       return lastElement;
-  //     } else {
-  //       return fullArr[index - 1];
-  //     }
-  //   });
-
-  //   setFullArr(newArr);
-  //   setVicinityArr(newArr.slice(0, vicinityWidth));
-
-  //   setCurrentIndex((prev) => {
-  //     if (prev == 0) {
-  //       return 59;
-  //     } else {
-  //       return prev - 1;
-  //     }
-  //   });
-  // };
-
-  // const moveForwardCircular = () => {
-  //   const firstElement = fullArr[0];
-
-  //   const newArr = fullArr.map((el, index) => {
-  //     if (index == fullArr.length - 1) {
-  //       return firstElement;
-  //     } else {
-  //       return fullArr[index + 1];
-  //     }
-  //   });
-
-  //   setFullArr(newArr);
-  //   setVicinityArr(newArr.slice(0, vicinityWidth));
-
-  //   setCurrentIndex((prev) => {
-  //     if (prev == 59) {
-  //       return 0;
-  //     } else {
-  //       return prev + 1;
-  //     }
-  //   });
-  // };
-
-  // const move = () => {
-  //   console.log(turnAmount);
-  //   if (turnAmount > 0) {
-  //     isCircular ? moveForwardCircular() : moveForwardRegular();
-  //   } else if (turnAmount < 0) {
-  //     isCircular ? moveBackwardCircular() : moveBackwardRegular();
-  //   }
-
-  //   setCirclesAmount(1);
-  //   setTurnAmount(0);
-  // };
 
   //НЕ ЗАБУДЬ ВИДАЛИТИ ЦЕ
   useEffect(() => {
@@ -289,31 +243,6 @@ export const Slider: React.FC<SliderI<number>> = ({
   //     }
   //   }
   // }, [currentIndex]);
-
-  // useEffect(() => {
-  //   const gap =
-  //     (width / 100) *
-  //     document.documentElement.clientWidth *
-  //     (100 / vicinityWidth / 100);
-
-  //   setDeltaMove(circlesAmount * Math.floor(gap) - Math.abs(cursorShift));
-
-  //   if (
-  //     deltaMove <= 0 &&
-  //     // || deltaMove >= circlesAmount * Math.floor(gap)
-  //     isActive
-  //   ) {
-  //     setCirclesAmount((prev) => prev + 1);
-  //     console.log(turnAmount);
-  //     if (prevCursorPosition.current < cursorShift) {
-  //       setTurnAmount((prev) => prev - 1);
-  //     } else if (prevCursorPosition.current > cursorShift) {
-  //       setTurnAmount((prev) => prev + 1);
-  //     }
-  //   }
-
-  //   prevCursorPosition.current = cursorShift;
-  // }, [cursorShift, turnAmount, circlesAmount]);
 
   return (
     <div
@@ -356,7 +285,7 @@ export const Slider: React.FC<SliderI<number>> = ({
             transform: `translate(${-trackTranslate}px)`,
             height: `${sliderBlockSize}px`,
             gap: `${sliderViewportGap}px`,
-            transitionDuration: `${!isActive ? "0.5s" : "0s"}`,
+            transitionDuration: `${isTranslateSmooth && !isActive ? "0.5s" : "0s"}`,
           }}
         >
           {vicinityArr.map((slide) => (
