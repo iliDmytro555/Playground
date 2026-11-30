@@ -11,7 +11,12 @@ export const MainPage: React.FC = () => {
       </header>
       <main>
         <Parallax />
-        <Slider />
+        <Slider
+          width={50}
+          direction="horizontal"
+          isCircular={false}
+          delay={0}
+        />
       </main>
     </>
   );
