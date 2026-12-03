@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { ReactElement, useEffect, useRef, useState } from "react";
 
 import { SliderI, ElementI } from "../../types/sliderTypes";
 
@@ -16,7 +16,8 @@ export const Slider: React.FC<SliderI<number>> = ({
 
   const [vicinityArr, setVicinityArr] = useState<ElementI<number>[]>([]);
 
-  const [sliderViewportWidth, setSliderViewportWidth] = useState<number>(0);
+  const currentViewport = useRef<HTMLDivElement>(null);
+
   const [sliderViewportGap, setSliderViewportGap] = useState<number>(0);
 
   const [sliderBlockSize, setSliderBlockSize] = useState<number>(0);
@@ -29,9 +30,10 @@ export const Slider: React.FC<SliderI<number>> = ({
   const timeStart = useRef<number>(0);
 
   const cursorStartPosition = useRef<number>(0);
-  const [cursorShift, setCursorShift] = useState<number>(0);
 
-  const [currentIndex, setCurrentIndex] = useState<number>(0);
+  const [currentIndex, setCurrentIndex] = useState<number>(
+    isCircular ? visibleSlidesAmount : 0,
+  );
 
   const [totalShift, setTotalShift] = useState<number>(0);
   const [trackTranslate, setTrackTranslate] = useState<number>(0);
@@ -44,19 +46,82 @@ export const Slider: React.FC<SliderI<number>> = ({
   const [cursorSpeed, setCursorSpeed] = useState<number>(0);
   const [maxSpeed, setMaxSpeed] = useState<number>(0);
 
-  const straighten: (rest: number, index: number) => number = (
-    rest: number,
-    index: number,
-  ) => {
+  //Функція пошуку найближчого індексу та вирівнення зсуву треку
+  const straighten: (position: number) => number = (position: number) => {
     const slideWidth = sliderBlockSize + sliderViewportGap;
 
-    if (rest > sliderBlockSize) {
-      return straighten(rest - slideWidth, index + 1);
+    if (position > slideWidth / 2) {
+      return Math.round(position / slideWidth);
     } else {
-      return index;
+      return 0;
     }
   };
 
+  //Функція зміни слайдера
+  const resize = () => {
+    const viewportWidth = currentViewport.current?.clientWidth;
+
+    if (!viewportWidth) return;
+
+    const onePartWidth = viewportWidth / visibleSlidesAmount;
+
+    const gap = onePartWidth / 3;
+    const blockSize = onePartWidth - gap + gap / visibleSlidesAmount;
+    const elementSize = blockSize * 0.6;
+
+    setSliderBlockSize(blockSize);
+    setSliderViewportGap(gap);
+    setSliderElementSize(elementSize);
+  };
+
+  //Функція зсуву при незацикоеній прокрутці
+  const regularShift = () => {
+    const centralIndex = (visibleSlidesAmount - 1) / 2;
+    const slideWidth = sliderBlockSize + sliderViewportGap;
+
+    if (
+      totalShift >= centralIndex * slideWidth &&
+      totalShift <= (vicinityArr.length - 1 - centralIndex) * slideWidth
+    ) {
+      setTrackTranslate(totalShift - centralIndex * slideWidth);
+    }
+
+    const index = straighten(totalShift);
+
+    if (index < 0) {
+      setCurrentIndex(0);
+    } else if (index > vicinityArr.length - 1) {
+      setCurrentIndex(vicinityArr.length - 1);
+    } else {
+      setCurrentIndex(index);
+    }
+  };
+
+  //Функція зсуву при зацикленій прокрутці
+  const circularShift = () => {
+    const centralIndex = (visibleSlidesAmount - 1) / 2;
+    const slideWidth = sliderBlockSize + sliderViewportGap;
+    const index = straighten(totalShift);
+    let basicIndex: number = 0;
+
+    if (!isActive) {
+      if (totalShift < visibleSlidesAmount * slideWidth) {
+        basicIndex = arr.length + index;
+        setTotalShift(basicIndex * slideWidth);
+      } else if (
+        totalShift >
+        (visibleSlidesAmount + arr.length - 1) * slideWidth
+      ) {
+        basicIndex = index - arr.length;
+        setTotalShift(basicIndex * slideWidth);
+      }
+    }
+
+    setCurrentIndex(straighten(totalShift));
+    setTrackTranslate(totalShift - centralIndex * slideWidth);
+  };
+
+  //Встановлює початкове значення vicinityArr при першому рендері
   useEffect(() => {
     let newArr: ElementI<number>[] = [];
 
@@ -81,31 +146,15 @@ export const Slider: React.FC<SliderI<number>> = ({
     setVicinityArr(newArr);
   }, []);
 
+  //Змінює розмір слайдера при зміні ширини екрану
   useEffect(() => {
-    const resize = () => {
-      const viewportWidth = document.getElementsByClassName(
-        `${slider_styles.sliderViewport}`,
-      )[0].clientWidth;
-
-      const onePartWidth = sliderViewportWidth / visibleSlidesAmount;
-
-      const gap = onePartWidth / 3;
-      const blockSize = onePartWidth - gap + gap / visibleSlidesAmount;
-      const elementSize = blockSize * 0.6;
-
-      setSliderViewportWidth(viewportWidth);
-      setSliderBlockSize(blockSize);
-      setSliderViewportGap(gap);
-      setSliderElementSize(elementSize);
-    };
-
     resize();
-
     window.addEventListener("resize", resize);
 
     return () => window.removeEventListener("resize", resize);
-  }, [sliderViewportWidth]);
+  }, []);
 
+  //Встановлює повний зсув при змінні розміру слайдера
   useEffect(() => {
     let shift = totalShift;
 
@@ -120,71 +169,12 @@ export const Slider: React.FC<SliderI<number>> = ({
     setTotalShift(shift);
   }, [sliderBlockSize]);
 
-  useEffect(() => {
-    const slideWidth = sliderBlockSize + sliderViewportGap;
-
-    if (totalShift < 0) {
-      setTotalShift(0);
-    } else if (totalShift > slideWidth * (vicinityArr.length - 1)) {
-      setTotalShift(slideWidth * (vicinityArr.length - 1));
-    } else {
-      setTotalShift((prev) => prev + cursorShift);
-    }
-  }, [cursorShift]);
-
-  const regularShift = () => {
-    const centralIndex = (visibleSlidesAmount - 1) / 2;
-    const slideWidth = sliderBlockSize + sliderViewportGap;
-
-    if (
-      totalShift >= centralIndex * slideWidth &&
-      totalShift <= (vicinityArr.length - 1 - centralIndex) * slideWidth
-    ) {
-      setTrackTranslate(totalShift - centralIndex * slideWidth);
-    }
-
-    const index = straighten(totalShift, 0);
-
-    if (index < 0) {
-      setCurrentIndex(0);
-    } else if (index > vicinityArr.length - 1) {
-      setCurrentIndex(vicinityArr.length - 1);
-    } else {
-      setCurrentIndex(index);
-    }
-  };
-
-  const circularShift = () => {
-    const centralIndex = (visibleSlidesAmount - 1) / 2;
-    const slideWidth = sliderBlockSize + sliderViewportGap;
-    const index = straighten(totalShift, 0);
-    let basicIndex: number = 0;
-
-    if (!isActive) {
-      if (totalShift < visibleSlidesAmount * slideWidth) {
-        basicIndex = arr.length + index;
-        setTotalShift(basicIndex * slideWidth);
-      } else if (
-        totalShift >
-        (visibleSlidesAmount + arr.length - 1) * slideWidth
-      ) {
-        basicIndex = index - arr.length;
-        setTotalShift(basicIndex * slideWidth);
-      } else {
-        basicIndex = index - centralIndex;
-      }
-
-      setTrackTranslate(basicIndex * slideWidth);
-    }
-
-    setCurrentIndex(straighten(totalShift, 0));
-    setTrackTranslate(totalShift - centralIndex * slideWidth);
-  };
-
+  //Виконує прокрутку залежно від її типу
   useEffect(() => {
     isCircular ? circularShift() : regularShift();
   }, [totalShift, isActive, vicinityArr, currentIndex]);
 
+  //Встановлює, чи плавна прокрутки
   useEffect(() => {
     const slideWidth = sliderBlockSize + sliderViewportGap;
 
@@ -202,9 +192,10 @@ export const Slider: React.FC<SliderI<number>> = ({
     }
   }, [isActive]);
 
+  //Встановлює вирівнений повний зсув та зсув слайдеру після події pointerUp
   useEffect(() => {
     if (!isActive) {
-      const index = straighten(totalShift, 0);
+      const index = straighten(totalShift);
       const slideWidth = sliderBlockSize + sliderViewportGap;
 
       const centralIndex = (visibleSlidesAmount - 1) / 2;
@@ -223,6 +214,7 @@ export const Slider: React.FC<SliderI<number>> = ({
     }
   }, [isActive]);
 
+  //Прокрутки декількох слайдів при швидкому скролі
   useEffect(() => {
     let amount = Math.abs(cursorSpeed);
 
@@ -254,6 +246,7 @@ export const Slider: React.FC<SliderI<number>> = ({
     };
   }, [sliderBlockSize, isActive]);
 
+  //Автоматична циклічна прокрутка
   useEffect(() => {
     if (delay && !isActive) {
       if (currentIndex >= 0 && currentIndex < vicinityArr.length - 1) {
@@ -284,6 +277,7 @@ export const Slider: React.FC<SliderI<number>> = ({
         <p>TotalShift {totalShift}</p>
       </div>
       <div
+        ref={currentViewport}
         className={slider_styles.sliderViewport}
         style={{
           width: `${width}%`,
@@ -304,11 +298,22 @@ export const Slider: React.FC<SliderI<number>> = ({
             );
 
             setCursorSpeed(-velocity_slidesPerSec);
-            setCursorShift(cursorStartPosition.current - e.clientX);
 
-            cursorStartPosition.current = e.pageX;
             timeStart.current = Date.now() / 1000;
             slidingStart.current = e.pageX;
+
+            const slideWidth = sliderBlockSize + sliderViewportGap;
+            const deltaCursorShift = cursorStartPosition.current - e.clientX;
+
+            if (totalShift < 0) {
+              setTotalShift(0);
+            } else if (totalShift > slideWidth * (vicinityArr.length - 1)) {
+              setTotalShift(slideWidth * (vicinityArr.length - 1));
+            } else {
+              setTotalShift((prev) => prev + deltaCursorShift);
+            }
+
+            cursorStartPosition.current = e.pageX;
           }
         }}
         onPointerUp={() => {
