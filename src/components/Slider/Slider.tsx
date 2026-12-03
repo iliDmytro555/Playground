@@ -25,6 +25,9 @@ export const Slider: React.FC<SliderI<number>> = ({
   const [isActive, setIsActive] = useState<boolean>(false);
   const [isTranslateSmooth, setIsTranslateSmooth] = useState<boolean>(true);
 
+  const slidingStart = useRef<number>(0);
+  const timeStart = useRef<number>(0);
+
   const cursorStartPosition = useRef<number>(0);
   const [cursorShift, setCursorShift] = useState<number>(0);
 
@@ -34,6 +37,7 @@ export const Slider: React.FC<SliderI<number>> = ({
   const [trackTranslate, setTrackTranslate] = useState<number>(0);
 
   const intervalId = useRef<number | null>(null);
+  const delayIntervalId = useRef<number | null>(null);
 
   // const [currentVicinityIndex, setCurrentVicinityIndex] = useState<number>(0);
 
@@ -52,19 +56,6 @@ export const Slider: React.FC<SliderI<number>> = ({
       return index;
     }
   };
-
-  useEffect(() => {
-    setTotalShift(
-      isCircular
-        ? visibleSlidesAmount * (sliderBlockSize + sliderViewportGap)
-        : 0,
-    );
-    setTrackTranslate(
-      isCircular
-        ? visibleSlidesAmount * (sliderBlockSize + sliderViewportGap)
-        : 0,
-    );
-  }, [sliderViewportGap]);
 
   useEffect(() => {
     let newArr: ElementI<number>[] = [];
@@ -116,6 +107,20 @@ export const Slider: React.FC<SliderI<number>> = ({
   }, [sliderViewportWidth]);
 
   useEffect(() => {
+    let shift = totalShift;
+
+    if (isCircular) {
+      shift =
+        currentIndex +
+        visibleSlidesAmount * (sliderBlockSize + sliderViewportGap);
+    } else {
+      shift = currentIndex * (sliderBlockSize + sliderViewportGap);
+    }
+
+    setTotalShift(shift);
+  }, [sliderBlockSize]);
+
+  useEffect(() => {
     const slideWidth = sliderBlockSize + sliderViewportGap;
 
     if (totalShift < 0) {
@@ -138,14 +143,22 @@ export const Slider: React.FC<SliderI<number>> = ({
       setTrackTranslate(totalShift - centralIndex * slideWidth);
     }
 
-    setCurrentIndex(straighten(totalShift, 0));
+    const index = straighten(totalShift, 0);
+
+    if (index < 0) {
+      setCurrentIndex(0);
+    } else if (index > vicinityArr.length - 1) {
+      setCurrentIndex(vicinityArr.length - 1);
+    } else {
+      setCurrentIndex(index);
+    }
   };
 
   const circularShift = () => {
     const centralIndex = (visibleSlidesAmount - 1) / 2;
     const slideWidth = sliderBlockSize + sliderViewportGap;
     const index = straighten(totalShift, 0);
-    let basicIndex;
+    let basicIndex: number = 0;
 
     if (!isActive) {
       if (totalShift < visibleSlidesAmount * slideWidth) {
@@ -170,7 +183,7 @@ export const Slider: React.FC<SliderI<number>> = ({
 
   useEffect(() => {
     isCircular ? circularShift() : regularShift();
-  }, [totalShift, isActive]);
+  }, [totalShift, isActive, vicinityArr, currentIndex]);
 
   useEffect(() => {
     const slideWidth = sliderBlockSize + sliderViewportGap;
@@ -210,39 +223,50 @@ export const Slider: React.FC<SliderI<number>> = ({
     }
   }, [isActive]);
 
-  //НЕ ЗАБУДЬ ВИДАЛИТИ ЦЕ
   useEffect(() => {
-    if (Math.abs(cursorSpeed) > Math.abs(maxSpeed)) {
-      setMaxSpeed(cursorSpeed);
+    let amount = Math.abs(cursorSpeed);
+
+    if (amount > 3) {
+      intervalId.current = setInterval(() => {
+        if (!isActive && amount > 0) {
+          setTotalShift(
+            (prev) =>
+              prev +
+              Math.sign(cursorSpeed) * (sliderBlockSize + sliderViewportGap),
+          );
+          amount = amount - 1;
+        }
+      }, 50);
+
+      if (
+        totalShift >
+        (sliderBlockSize + sliderViewportGap) * vicinityArr.length
+      ) {
+        setTotalShift(
+          (sliderBlockSize + sliderViewportGap) * vicinityArr.length,
+        );
+      }
+      setCursorSpeed(0);
     }
-  }, [cursorSpeed]);
 
-  // useEffect(() => {
-  //   if (delay > 0) {
-  //     intervalId.current = setInterval(move, delay);
-  //   }
+    return () => {
+      clearInterval(intervalId.current!);
+    };
+  }, [sliderBlockSize, isActive]);
 
-  //   return () => {
-  //     clearInterval(intervalId.current!);
-  //   };
-  // }, [currentIndex, currentVicinityIndex]);
+  useEffect(() => {
+    if (delay && !isActive) {
+      if (currentIndex >= 0 && currentIndex < vicinityArr.length - 1) {
+        delayIntervalId.current = setInterval(() => {
+          setTotalShift((prev) => prev + sliderBlockSize + sliderViewportGap);
+        }, delay);
+      }
+    }
 
-  // useEffect(() => {
-  //   if (!isCircular) {
-  //     if (currentIndex <= (vicinityArr.length - 1) / 2) {
-  //       setCurrentVicinityIndex(currentIndex);
-  //     } else if (
-  //       fullArr.length - 1 - currentIndex <=
-  //       (vicinityArr.length - 1) / 2
-  //     ) {
-  //       setCurrentVicinityIndex(
-  //         vicinityArr.length - 1 - (fullArr.length - 1 - currentIndex),
-  //       );
-  //     } else {
-  //       setCurrentVicinityIndex((vicinityArr.length - 1) / 2);
-  //     }
-  //   }
-  // }, [currentIndex]);
+    return () => {
+      clearInterval(delayIntervalId.current!);
+    };
+  }, [sliderBlockSize, isActive, currentIndex]);
 
   return (
     <div
@@ -256,6 +280,8 @@ export const Slider: React.FC<SliderI<number>> = ({
       <div>
         <p>{cursorSpeed}</p>
         <p>{maxSpeed}</p>
+        <p>Current Index: {currentIndex}</p>
+        <p>TotalShift {totalShift}</p>
       </div>
       <div
         className={slider_styles.sliderViewport}
@@ -263,20 +289,35 @@ export const Slider: React.FC<SliderI<number>> = ({
           width: `${width}%`,
         }}
         onPointerDown={(e) => {
-          cursorStartPosition.current = e.pageX;
+          timeStart.current = Date.now() / 1000;
+          slidingStart.current = cursorStartPosition.current = e.pageX;
+
           setIsActive(true);
         }}
         onPointerMove={(e) => {
           if (isActive) {
+            const slidingShift = e.pageX - slidingStart.current;
+            const deltaTime = Date.now() / 1000 - timeStart.current;
+            const velocity_pxPerSec = slidingShift / deltaTime;
+            const velocity_slidesPerSec = Math.round(
+              velocity_pxPerSec / (sliderBlockSize + sliderViewportGap) / 7,
+            );
+
+            setCursorSpeed(-velocity_slidesPerSec);
             setCursorShift(cursorStartPosition.current - e.clientX);
 
             cursorStartPosition.current = e.pageX;
-
-            setCursorSpeed(e.movementX);
+            timeStart.current = Date.now() / 1000;
+            slidingStart.current = e.pageX;
           }
         }}
         onPointerUp={() => {
           setIsActive(false);
+          // if (cursorSpeed > 10) {
+          //   setTotalShift((prev) => {
+          //     return prev + cursorSpeed * (sliderBlockSize + sliderViewportGap);
+          //   });
+          // }
         }}
       >
         <div
@@ -285,7 +326,7 @@ export const Slider: React.FC<SliderI<number>> = ({
             transform: `translate(${-trackTranslate}px)`,
             height: `${sliderBlockSize}px`,
             gap: `${sliderViewportGap}px`,
-            transitionDuration: `${isTranslateSmooth && !isActive ? "0.5s" : "0s"}`,
+            transitionDuration: `${isTranslateSmooth && !isActive ? "0.3s" : "0s"}`,
           }}
         >
           {vicinityArr.map((slide) => (
