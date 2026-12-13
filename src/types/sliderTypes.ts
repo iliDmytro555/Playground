@@ -1,5 +1,5 @@
 export interface SliderI<T extends number | string> {
-  arr: T[];
+  basicArr: T[];
   visibleSlidesAmount: number;
   width: number; //%
   direction: "horizontal" | "vertical";
@@ -8,6 +8,6 @@ export interface SliderI<T extends number | string> {
 }
 
 export interface ElementI<T extends number | string> {
-  id: number;
+  index: number;
   value: T;
 }
