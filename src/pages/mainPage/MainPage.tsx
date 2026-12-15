@@ -21,7 +21,7 @@ export const MainPage: React.FC = () => {
           visibleSlidesAmount={5}
           width={50}
           direction="horizontal"
-          isCircular={true}
+          isCircular={false}
           delay={0}
         />
       </main>

@@ -55,30 +55,219 @@ export const Slider: React.FC<SliderI<number>> = ({
   const [cursorSpeed, setCursorSpeed] = useState<number>(0);
   const [maxSpeed, setMaxSpeed] = useState<number>(0);
 
-  //Функція пошуку найближчого індексу та вирівнення зсуву треку
-  const straightenShift: (position: number) => number = (position: number) => {
+  const regularIndexCorrection: (position: number) => number = (
+    position: number,
+  ) => {
     const lastIndex = basicArr.length - 1;
     let index = currentIndex;
 
-    if (!slideSize) return position;
-
-    if (!isCircular) {
-      if (position >= basicArr.length * slideSize) {
-        index = (lastIndex * slideSize) / slideSize;
-      } else {
-        index = position / slideSize;
-      }
+    if (position >= basicArr.length * slideSize) {
+      index = (lastIndex * slideSize) / slideSize;
     } else {
-      if (position <= -0.5 * slideSize) {
-        index = (basicArr.length * slideSize + position) / slideSize;
-      } else if (position >= (basicArr.length - 0.5) * slideSize) {
-        index = (position - basicArr.length * slideSize) / slideSize;
-      } else {
-        index = position / slideSize;
-      }
+      index = position / slideSize;
     }
 
     return Math.round(index);
+  };
+
+  const cirtularIndexCorrection: (position: number) => number = (
+    position: number,
+  ) => {
+    let index = currentIndex;
+
+    if (position <= -0.5 * slideSize) {
+      index = (basicArr.length * slideSize + position) / slideSize;
+    } else if (position >= (basicArr.length - 0.5) * slideSize) {
+      index = (position - basicArr.length * slideSize) / slideSize;
+    } else {
+      index = position / slideSize;
+    }
+
+    return Math.round(index);
+  };
+
+  //Функція пошуку найближчого індексу та вирівнення зсуву треку
+  const indexCorrection: (position: number) => number = (position: number) => {
+    if (!slideSize) return currentIndex;
+
+    if (!isCircular) {
+      return regularIndexCorrection(position);
+    } else {
+      return cirtularIndexCorrection(position);
+    }
+  };
+
+  //Отримання позиції курсора залежно від напрямку осі
+  const getCursorPosition = (e: React.PointerEvent) => {
+    return direction == "horizontal" ? e.clientX : e.clientY;
+  };
+
+  //Зміна кінцевої прокрутки
+  const regularTrackMove: (deltaCursorShift: number) => void = (
+    deltaCursorShift,
+  ) => {
+    const visibleGap = (visibleSlidesAmount - 1) / 2;
+
+    //Зміна actualShift
+    if (actualShift < 0) {
+      setActualShift(0);
+    } else if (actualShift > (basicArr.length - 1) * slideSize) {
+      setActualShift((basicArr.length - 1) * slideSize);
+    } else {
+      setActualShift((prev) => prev + deltaCursorShift);
+    }
+
+    //Зміна translateShift
+    if (actualShift < visibleGap * slideSize) {
+      setTranslateShift(0);
+    } else if (actualShift > (basicArr.length - 1 - visibleGap) * slideSize) {
+      setTranslateShift((virtualArr.length - visibleSlidesAmount) * slideSize);
+    } else {
+      setTranslateShift((prev) => prev + deltaCursorShift);
+    }
+
+    //Протидія переходу за грані
+    if (translateShift < 0 && currentIndex > visibleGap) {
+      setTranslateShift(0);
+      setActualShift(currentIndex * slideSize);
+    } else if (
+      translateShift > (virtualArr.length - visibleSlidesAmount) * slideSize &&
+      currentIndex < basicArr.length - 1 - visibleGap
+    ) {
+      setTranslateShift((virtualArr.length - visibleSlidesAmount) * slideSize);
+      setActualShift(currentIndex * slideSize);
+    }
+  };
+
+  //Зміна цциклічної прокрутки
+  const circularTrackMove: (deltaCursorShift: number) => void = (
+    deltaCursorShift,
+  ) => {
+    //Зміна translateShift та actualShift
+    if (translateShift < 0) {
+      setTranslateShift(0);
+      setActualShift(actualShift);
+    } else if (
+      translateShift >
+      (virtualArr.length - visibleSlidesAmount) * slideSize
+    ) {
+      setTranslateShift((virtualArr.length - visibleSlidesAmount) * slideSize);
+      setActualShift(actualShift);
+    } else {
+      setActualShift((prev) => prev + deltaCursorShift);
+    }
+
+    setTranslateShift((prev) => prev + deltaCursorShift);
+  };
+
+  //Зміна прокрутки
+  const trackMove = (e: React.PointerEvent) => {
+    if (!isDragging) return;
+
+    const deltaCursorShift = cursorStartPosition.current - getCursorPosition(e);
+
+    if (!isCircular) {
+      regularTrackMove(deltaCursorShift);
+    } else {
+      circularTrackMove(deltaCursorShift);
+    }
+
+    cursorStartPosition.current = getCursorPosition(e);
+  };
+
+  //Функція підвантаження масиву при кінцевому скролі
+  const regularArrLoading: (
+    leftIndex: number,
+    rightIndex: number,
+  ) => ElementI<number>[] = (leftIndex, rightIndex) => {
+    const newLoadedArr = (arr: ElementI<number>[], pushIndex: number) => {
+      if (pushIndex == rightIndex + 1) {
+        return arr;
+      }
+
+      arr = [...arr, { index: pushIndex, value: basicArr[pushIndex] }];
+
+      return newLoadedArr(arr, pushIndex + 1);
+    };
+
+    if (leftIndex < 0) {
+      leftIndex = 0;
+    }
+
+    if (rightIndex > basicArr.length - 1) {
+      rightIndex = basicArr.length - 1;
+    }
+
+    return newLoadedArr([], leftIndex);
+  };
+
+  //Функція підвантаження масиву при циклічному скролі
+  const circularArrLoading: (
+    leftIndex: number,
+    rightIndex: number,
+  ) => ElementI<number>[] = (leftIndex, rightIndex) => {
+    const newLoadedArr = (arr: ElementI<number>[], pushIndex: number) => {
+      if (pushIndex == rightIndex + 1) {
+        return arr;
+      }
+
+      if (pushIndex == basicArr.length) {
+        pushIndex = 0;
+      }
+
+      arr = [...arr, { index: pushIndex, value: basicArr[pushIndex] }];
+
+      return newLoadedArr(arr, pushIndex + 1);
+    };
+
+    if (leftIndex < 0) {
+      leftIndex = basicArr.length + leftIndex;
+    }
+
+    if (rightIndex > basicArr.length - 1) {
+      rightIndex = rightIndex - basicArr.length;
+    }
+
+    return newLoadedArr([], leftIndex);
+  };
+
+  //Функція підвантаження масиву
+  const arrLoading: (c_index: number) => ElementI<number>[] = (
+    c_index: number,
+  ) => {
+    let leftIndex = c_index - (visibleSlidesAmount - 1) / 2 - maxSlides;
+    let rightIndex = c_index + (visibleSlidesAmount - 1) / 2 + maxSlides;
+
+    if (!isCircular) {
+      return regularArrLoading(leftIndex, rightIndex);
+    } else {
+    }
+    return circularArrLoading(leftIndex, rightIndex);
+  };
+
+  //Вирівнення зсуву при кінцевому скролі
+  const regularShiftAlign = () => {
+    const visibleGap = (visibleSlidesAmount - 1) / 2;
+
+    if (currentIndex < visibleGap) {
+      setTranslateShift(0);
+    } else if (currentIndex > basicArr.length - 1 - visibleGap) {
+      setTranslateShift((virtualArr.length - visibleSlidesAmount) * slideSize);
+    } else {
+      const gap = currentIndex - visibleGap - virtualArr[0].index;
+      setTranslateShift(gap * slideSize);
+    }
+  };
+
+  //Вирівнення зсуву при циклічному скролі
+  const circularShiftAlign = () => {
+    if (actualShift < 0) {
+      setActualShift(basicArr.length * slideSize + actualShift);
+    } else if (actualShift > (basicArr.length - 1) * slideSize) {
+      setActualShift(actualShift - basicArr.length * slideSize);
+    }
+
+    setTranslateShift(maxSlides * slideSize);
   };
 
   //Функція зміни розміру слайдера
@@ -99,165 +288,9 @@ export const Slider: React.FC<SliderI<number>> = ({
     setSlideSize(blockSize + gap);
   };
 
-  //Отримання позиції курсора залежно від напрямку осі
-  const getCursorPosition = (e: React.PointerEvent) => {
-    return direction == "horizontal" ? e.clientX : e.clientY;
-  };
-
-  const cursorMove = (e: React.PointerEvent) => {
-    if (isDragging) {
-      const deltaCursorShift =
-        cursorStartPosition.current - getCursorPosition(e);
-
-      const visibleGap = (visibleSlidesAmount - 1) / 2;
-
-      if (!isCircular) {
-        //Зміна actualShift
-        if (actualShift < 0) {
-          setActualShift(0);
-        } else if (actualShift > (basicArr.length - 1) * slideSize) {
-          setActualShift((basicArr.length - 1) * slideSize);
-        } else {
-          setActualShift((prev) => prev + deltaCursorShift);
-        }
-
-        //Зміна translateShift
-        if (actualShift < visibleGap * slideSize) {
-          setTranslateShift(0);
-        } else if (
-          actualShift >
-          (basicArr.length - 1 - visibleGap) * slideSize
-        ) {
-          setTranslateShift(
-            (virtualArr.length - visibleSlidesAmount) * slideSize,
-          );
-        } else {
-          setTranslateShift((prev) => prev + deltaCursorShift);
-        }
-
-        //Протидія переходу за грані
-        if (translateShift < 0 && currentIndex > visibleGap) {
-          setTranslateShift(0);
-          setActualShift(currentIndex * slideSize);
-        } else if (
-          translateShift >
-            (virtualArr.length - visibleSlidesAmount) * slideSize &&
-          currentIndex < basicArr.length - 1 - visibleGap
-        ) {
-          setTranslateShift(
-            (virtualArr.length - visibleSlidesAmount) * slideSize,
-          );
-          setActualShift(currentIndex * slideSize);
-        }
-      } else {
-        //Зміна translateShift та actualShift
-        if (translateShift < 0) {
-          setTranslateShift(0);
-          setActualShift(actualShift);
-        } else if (
-          translateShift >
-          (virtualArr.length - visibleSlidesAmount) * slideSize
-        ) {
-          setTranslateShift(
-            (virtualArr.length - visibleSlidesAmount) * slideSize,
-          );
-          setActualShift(actualShift);
-        } else {
-          setActualShift((prev) => prev + deltaCursorShift);
-        }
-
-        setTranslateShift((prev) => prev + deltaCursorShift);
-      }
-
-      cursorStartPosition.current = getCursorPosition(e);
-    }
-  };
-
-  //Функція зсуву при незацикоеній прокрутці
-  // const regularTrackShift = () => {
-  //   const centralIndex = (visibleSlidesAmount - 1) / 2;
-
-  //   if (actualShift < centralIndex * slideSize) {
-  //     setTranslateShift(0);
-  //   } else if (actualShift > (basicArr.length - 1 - centralIndex) * slideSize) {
-  //     setTranslateShift((virtualArr.length - visibleSlidesAmount) * slideSize);
-  //   } else {
-  //     setTranslateShift(actualShift - centralIndex * slideSize);
-  //   }
-  // };
-
-  // //Функція зсуву при зацикленій прокрутці
-  // const circularTrackShift = () => {
-  //   const centralIndex = (visibleSlidesAmount - 1) / 2;
-
-  //   setTranslateShift(actualShift - centralIndex * slideSize);
-  // };
-
-  // const trackShift = () => {
-  //   return isCircular ? circularTrackShift() : regularTrackShift();
-  // };
-
-  //Функція підвантаження масиву
-  const loadArr: (c_index: number) => ElementI<number>[] = (
-    c_index: number,
-  ) => {
-    const lastBasicArrIndex = basicArr.length - 1;
-
-    let leftIndex = c_index - (visibleSlidesAmount - 1) / 2 - maxSlides;
-    let rightIndex = c_index + (visibleSlidesAmount - 1) / 2 + maxSlides;
-
-    const newLoadedArr = (arr: ElementI<number>[], pushIndex: number) => {
-      if (pushIndex == rightIndex + 1) {
-        return arr;
-      }
-
-      if (isCircular && pushIndex == basicArr.length) {
-        pushIndex = 0;
-      }
-
-      arr = [...arr, { index: pushIndex, value: basicArr[pushIndex] }];
-
-      return newLoadedArr(arr, pushIndex + 1);
-    };
-
-    if (!isCircular) {
-      if (leftIndex < 0) {
-        leftIndex = 0;
-      }
-
-      if (rightIndex > lastBasicArrIndex) {
-        rightIndex = lastBasicArrIndex;
-      }
-    } else {
-      if (leftIndex < 0) {
-        leftIndex = basicArr.length + leftIndex;
-      }
-
-      if (rightIndex > lastBasicArrIndex) {
-        rightIndex = rightIndex - basicArr.length;
-      }
-    }
-
-    return newLoadedArr([], leftIndex);
-  };
-
-  // //Виконує прокрутку залежно від її типу
-  // useEffect(() => {
-  //   trackShift();
-
-  //   const index = straightenShift(actualShift);
-  //   setCurrentIndex(index);
-  // }, [actualShift]);
-
-  // useEffect(() => {
-  //   if (virtualArr.length == 0) return;
-
-  //   setActualShift(currentIndex * slideSize);
-  // }, [virtualArr]);
-
   //Зміна індекса
   useEffect(() => {
-    const index = straightenShift(actualShift);
+    const index = indexCorrection(actualShift);
     setCurrentIndex(index);
   }, [actualShift]);
 
@@ -268,44 +301,24 @@ export const Slider: React.FC<SliderI<number>> = ({
 
   //Оновлення virtualArr
   useEffect(() => {
-    setVirtualArr(loadArr(currentIndex));
+    setVirtualArr(arrLoading(currentIndex));
   }, [maxSlides, isDragging]);
 
   //Встановлює вирівнений повний зсув та зсув слайдеру після події pointerUp
   useEffect(() => {
-    let shift = actualShift;
-
     if (!isDragging) {
-      const index = straightenShift(shift);
-      setActualShift(index * slideSize); //!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! МОЖНА ВИКОРИСТАТИ ПРОСТО currentIndex ЗАМІСТЬ index //!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+      setActualShift(currentIndex * slideSize);
     }
   }, [isDragging]);
 
   //Зсув треку після оновлення virtualArr
   useEffect(() => {
-    const visibleGap = (visibleSlidesAmount - 1) / 2;
-
     if (virtualArr.length == 0) return;
 
     if (!isCircular) {
-      if (currentIndex < visibleGap) {
-        setTranslateShift(0);
-      } else if (currentIndex > basicArr.length - 1 - visibleGap) {
-        setTranslateShift(
-          (virtualArr.length - visibleSlidesAmount) * slideSize,
-        );
-      } else {
-        const gap = currentIndex - visibleGap - virtualArr[0].index;
-        setTranslateShift(gap * slideSize);
-      }
+      regularShiftAlign();
     } else {
-      if (actualShift < 0) {
-        setActualShift(basicArr.length * slideSize + actualShift);
-      } else if (actualShift > (basicArr.length - 1) * slideSize) {
-        setActualShift(actualShift - basicArr.length * slideSize);
-      }
-
-      setTranslateShift(maxSlides * slideSize);
+      circularShiftAlign();
     }
   }, [virtualArr]);
 
@@ -429,7 +442,7 @@ export const Slider: React.FC<SliderI<number>> = ({
 
           setIsDragging(true);
         }}
-        onPointerMove={cursorMove}
+        onPointerMove={trackMove}
         onPointerUp={() => {
           setIsDragging(false);
         }}
