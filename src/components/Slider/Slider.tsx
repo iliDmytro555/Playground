@@ -1,15 +1,8 @@
-import React, {
-  act,
-  useDeferredValue,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { SliderI, ElementI } from "../../types/sliderTypes";
 
 import slider_styles from "./Slider.module.scss";
-import { EvalSourceMapDevToolPlugin } from "webpack";
 
 export const Slider: React.FC<SliderI<number>> = ({
   basicArr, //Зроби, щоб працював для строк
@@ -19,11 +12,17 @@ export const Slider: React.FC<SliderI<number>> = ({
   isCircular = false,
   delay = 0,
 }) => {
-  // const vicinityWidth = 9; //НЕПАРНЕ ЗНАЧЕННЯ
+  if (visibleSlidesAmount % 2 == 0 || visibleSlidesAmount > basicArr.length) {
+    return (
+      <p>
+        <b>visibleSlidesAmount must be an odd number!</b>
+      </p>
+    );
+  }
 
   const [virtualArr, setVirtualArr] = useState<ElementI<number>[]>([]);
 
-  const [maxSlides, setMaxSlides] = useState<number>(0);
+  const [maxSlides, setMaxSlides] = useState<number>(5);
 
   const currentViewport = useRef<HTMLDivElement>(null);
 
@@ -36,6 +35,8 @@ export const Slider: React.FC<SliderI<number>> = ({
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isSlidingFinished, setIsSlidingFinished] = useState<boolean>(true);
   const [isTranslateSmooth, setIsTranslateSmooth] = useState<boolean>(false);
+  // const [isActiveMoveAvailable, setIsActiveMoveAvailable] = useState<boolean>(true);
+  // const [isTrackMoveAvailable, setIsTrackMoveAvailable] = useState<boolean>(true);
 
   const slidingStart = useRef<number>(0);
   const timeStart = useRef<number>(0);
@@ -55,21 +56,16 @@ export const Slider: React.FC<SliderI<number>> = ({
   const [cursorSpeed, setCursorSpeed] = useState<number>(0);
   const [maxSpeed, setMaxSpeed] = useState<number>(0);
 
+  //Корегує поточний індекс при кіневому скролі
   const regularIndexCorrection: (position: number) => number = (
     position: number,
   ) => {
-    const lastIndex = basicArr.length - 1;
-    let index = currentIndex;
-
-    if (position >= basicArr.length * slideSize) {
-      index = (lastIndex * slideSize) / slideSize;
-    } else {
-      index = position / slideSize;
-    }
+    let index = position / slideSize;
 
     return Math.round(index);
   };
 
+  //Корегує поточний індекс при циклічному скролі
   const cirtularIndexCorrection: (position: number) => number = (
     position: number,
   ) => {
@@ -86,7 +82,7 @@ export const Slider: React.FC<SliderI<number>> = ({
     return Math.round(index);
   };
 
-  //Функція пошуку найближчого індексу та вирівнення зсуву треку
+  //Функція корегування поточного індекса шляхом пошуку найближчого індексу
   const indexCorrection: (position: number) => number = (position: number) => {
     if (!slideSize) return currentIndex;
 
@@ -102,65 +98,86 @@ export const Slider: React.FC<SliderI<number>> = ({
     return direction == "horizontal" ? e.clientX : e.clientY;
   };
 
-  //Зміна кінцевої прокрутки
+  //Зміна прокрутки кінцевого слайдера
   const regularTrackMove: (deltaCursorShift: number) => void = (
     deltaCursorShift,
   ) => {
     const visibleGap = (visibleSlidesAmount - 1) / 2;
 
+    let isActiveMoveAvailable = true;
+    let isTrackMoveAvailable = true;
+
     //Зміна actualShift
-    if (actualShift < 0) {
-      setActualShift(0);
-    } else if (actualShift > (basicArr.length - 1) * slideSize) {
-      setActualShift((basicArr.length - 1) * slideSize);
+    if (actualShift <= 0 && deltaCursorShift < 0) {
+      isActiveMoveAvailable = false;
+    } else if (
+      actualShift >= (basicArr.length - 1) * slideSize &&
+      deltaCursorShift > 0
+    ) {
+      isActiveMoveAvailable = false;
     } else {
-      setActualShift((prev) => prev + deltaCursorShift);
+      isActiveMoveAvailable = true;
     }
 
     //Зміна translateShift
     if (actualShift < visibleGap * slideSize) {
-      setTranslateShift(0);
+      isTrackMoveAvailable = false;
     } else if (actualShift > (basicArr.length - 1 - visibleGap) * slideSize) {
-      setTranslateShift((virtualArr.length - visibleSlidesAmount) * slideSize);
+      isTrackMoveAvailable = false;
     } else {
-      setTranslateShift((prev) => prev + deltaCursorShift);
+      isTrackMoveAvailable = true;
     }
 
     //Протидія переходу за грані
-    if (translateShift < 0 && currentIndex > visibleGap) {
-      setTranslateShift(0);
-      setActualShift(currentIndex * slideSize);
+    if (translateShift <= 0 && currentIndex > visibleGap) {
+      isActiveMoveAvailable = false;
+      isTrackMoveAvailable = false;
     } else if (
-      translateShift > (virtualArr.length - visibleSlidesAmount) * slideSize &&
+      translateShift >= (virtualArr.length - visibleSlidesAmount) * slideSize &&
       currentIndex < basicArr.length - 1 - visibleGap
     ) {
-      setTranslateShift((virtualArr.length - visibleSlidesAmount) * slideSize);
-      setActualShift(currentIndex * slideSize);
+      isActiveMoveAvailable = false;
+      isTrackMoveAvailable = false;
+    }
+
+    if (isActiveMoveAvailable) {
+      setActualShift((prev) => prev + deltaCursorShift);
+    }
+
+    if (isTrackMoveAvailable) {
+      setTranslateShift((prev) => prev + deltaCursorShift);
     }
   };
 
-  //Зміна цциклічної прокрутки
+  //Зміна прокрутки циклічного слайдера
   const circularTrackMove: (deltaCursorShift: number) => void = (
     deltaCursorShift,
   ) => {
+    let isActiveMoveAvailable = true;
+    let isTrackMoveAvailable = true;
+
     //Зміна translateShift та actualShift
-    if (translateShift < 0) {
-      setTranslateShift(0);
-      setActualShift(actualShift);
+    if (translateShift <= 0) {
+      isTrackMoveAvailable = false;
+      isActiveMoveAvailable = false;
     } else if (
       translateShift >
       (virtualArr.length - visibleSlidesAmount) * slideSize
     ) {
-      setTranslateShift((virtualArr.length - visibleSlidesAmount) * slideSize);
-      setActualShift(actualShift);
-    } else {
+      isTrackMoveAvailable = false;
+      isActiveMoveAvailable = false;
+    }
+
+    if (isActiveMoveAvailable) {
       setActualShift((prev) => prev + deltaCursorShift);
     }
 
-    setTranslateShift((prev) => prev + deltaCursorShift);
+    if (isTrackMoveAvailable) {
+      setTranslateShift((prev) => prev + deltaCursorShift);
+    }
   };
 
-  //Зміна прокрутки
+  //Зміна прокрутки слайдера
   const trackMove = (e: React.PointerEvent) => {
     if (!isDragging) return;
 
@@ -248,7 +265,6 @@ export const Slider: React.FC<SliderI<number>> = ({
   //Вирівнення зсуву при кінцевому скролі
   const regularShiftAlign = () => {
     const visibleGap = (visibleSlidesAmount - 1) / 2;
-
     if (currentIndex < visibleGap) {
       setTranslateShift(0);
     } else if (currentIndex > basicArr.length - 1 - visibleGap) {
@@ -275,6 +291,7 @@ export const Slider: React.FC<SliderI<number>> = ({
     const viewportWidth = currentViewport.current?.clientWidth;
 
     if (!viewportWidth) return;
+    if (!virtualArr[0]) return;
 
     const onePartWidth = viewportWidth / visibleSlidesAmount;
 
@@ -294,9 +311,9 @@ export const Slider: React.FC<SliderI<number>> = ({
     setCurrentIndex(index);
   }, [actualShift]);
 
-  //Зміна максимальної можливої кількості слайдів
+  // Зміна максимальної можливої кількості слайдів
   useEffect(() => {
-    setMaxSlides(5);
+    setMaxSlides(visibleSlidesAmount);
   }, [slideSize]); //Має бути залежним від maxSpeed
 
   //Оновлення virtualArr
@@ -311,7 +328,7 @@ export const Slider: React.FC<SliderI<number>> = ({
     }
   }, [isDragging]);
 
-  //Зсув треку після оновлення virtualArr
+  //Зсув треку після оновлення virtualArr чи slideSize
   useEffect(() => {
     if (virtualArr.length == 0) return;
 
@@ -320,7 +337,21 @@ export const Slider: React.FC<SliderI<number>> = ({
     } else {
       circularShiftAlign();
     }
+  }, [virtualArr, slideSize]);
+
+  //Змінює розмір слайдера при зміні ширини екрану
+  useEffect(() => {
+    resize();
+
+    window.addEventListener("resize", resize);
+
+    return () => window.removeEventListener("resize", resize);
   }, [virtualArr]);
+
+  //Вирівнення actualShift після зміни ширини слайду
+  useEffect(() => {
+    setActualShift(currentIndex * slideSize);
+  }, [slideSize]);
 
   //Встановлює, чи плавна прокрутки
   // useEffect(() => {
@@ -352,15 +383,6 @@ export const Slider: React.FC<SliderI<number>> = ({
   //   console.log(actualShift);
   //   setActualShift(shift);
   // }, [slideSize]);
-
-  //Змінює розмір слайдера при зміні ширини екрану
-  useEffect(() => {
-    resize();
-
-    window.addEventListener("resize", resize);
-
-    return () => window.removeEventListener("resize", resize);
-  }, []);
 
   //Прокрутки декількох слайдів при швидкому скролі
   // useEffect(() => {
@@ -419,6 +441,7 @@ export const Slider: React.FC<SliderI<number>> = ({
       }}
     >
       <div>
+        <p>{virtualArr.length}</p>
         <p>{cursorSpeed}</p>
         <p>{maxSpeed}</p>
         <p>Current Index: {currentIndex}</p>
@@ -426,6 +449,8 @@ export const Slider: React.FC<SliderI<number>> = ({
         <p>actualShift {actualShift}</p>
         <p>translateShift {translateShift}</p>
         <p>isTranslateSmooth: {String(isTranslateSmooth)}</p>
+        <p>Actual: {actualShift}</p>
+        <p>Translate: {translateShift}</p>
       </div>
       <div
         ref={currentViewport}
